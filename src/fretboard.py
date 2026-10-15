@@ -492,10 +492,11 @@ def drone_label(string_name: str, string_configs: dict,
     """
     drone = _drone_pc(string_name, string_configs)
     open_pc = OPEN_STRINGS[string_name]
-    is_muted = (string_configs and string_name in string_configs and
-                string_configs[string_name] == 'X')
+    no_drone_config = {'X', '|'}
+    is_no_drone = (string_configs and string_name in string_configs and
+                   string_configs[string_name] in no_drone_config)
     if drone is None:
-        if is_muted:
+        if is_no_drone:
             drone = open_pc % 12
         else:
             return f"{NOTE_NAMES[open_pc]}(?)"
@@ -687,6 +688,9 @@ _TUNING_PRESETS = {
                {'E': 4, 'A': 9, 'D': 2, 'G': 7, 'B': 11, 'e': 4}),
     'bass_6': (['B', 'E', 'A', 'D', 'G', 'C'],
                {'B': 11, 'E': 4, 'A': 9, 'D': 2, 'G': 7, 'C': 0}),
+    # All-fourths guitar: E A D G C F (replaces the G-B major third with a P4)
+    'guitar_4ths': (['E', 'A', 'D', 'G', 'C', 'f'],
+                    {'E': 4, 'A': 9, 'D': 2, 'G': 7, 'C': 0, 'f': 5}),
 }
 
 
@@ -1135,8 +1139,9 @@ def render(pattern: dict, label: str = "", width: int = 20,
     """
     shift = _max_capo(string_configs)
 
-    if pattern:
-        max_fret = max(max(p) for p in pattern.values())
+    non_empty = [p for p in pattern.values() if p]
+    if non_empty:
+        max_fret = max(max(p) for p in non_empty)
         needed = (max_fret - shift) + 4
         if width < needed:
             width = needed
@@ -1443,6 +1448,64 @@ def render_full_set(full_set: dict, gap: int = 4) -> str:
             sections.append(render_row(full_set[key],
                                        with_chords=(key == 'arpeggio')))
     return '\n\n'.join(sections)
+
+
+def render_single_string(root_name: str, scale_name: str, string: str,
+                         fret_min: int = 7, fret_max: int = 19) -> str:
+    """Show all in-scale frets on one string using the standard 6-string tab format.
+
+    All other strings are muted (X) so the target string's notes read cleanly
+    against the normal string grid.  The diagram is decorated with drone labels
+    and verified before returning.
+    """
+    if string not in OPEN_STRINGS:
+        raise ValueError(f"Unknown string {string!r}; known: {list(OPEN_STRINGS)}")
+    pitches = scale_pitches(root_name, scale_name)
+    in_scale = tuple(f for f in range(fret_min, fret_max + 1)
+                     if pitch_at(string, f) in pitches)
+    if not in_scale:
+        raise ValueError(
+            f"No {root_name} {scale_name} tones on {string} string "
+            f"between frets {fret_min} and {fret_max}"
+        )
+    string_configs = {s: 'X' for s in OPEN_STRINGS}
+    string_configs[string] = '|'
+    pattern = {s: () for s in OPEN_STRINGS}
+    pattern[string] = in_scale
+    scale_label = scale_name.replace('_', ' ').title()
+    label = f'{root_name} {scale_label} — {string} string'
+    diagram = render(pattern, label, string_configs=string_configs)
+    return decorate(diagram, root_name, scale_name, string_configs)
+
+
+def render_dual_string(root_name: str, scale_name: str,
+                       string_lo: str, string_hi: str,
+                       fret_min: int = 7, fret_max: int = 19) -> str:
+    """Show in-scale frets on two strings using the standard 6-string tab format.
+
+    All other strings are muted (X).  Each of the two active strings shows
+    every in-scale fret in [fret_min, fret_max].  The diagram is decorated
+    with drone labels and verified before returning.
+    """
+    for s in (string_lo, string_hi):
+        if s not in OPEN_STRINGS:
+            raise ValueError(f"Unknown string {s!r}; known: {list(OPEN_STRINGS)}")
+    pitches = scale_pitches(root_name, scale_name)
+
+    def in_scale_frets(s):
+        return tuple(f for f in range(fret_min, fret_max + 1)
+                     if pitch_at(s, f) in pitches)
+
+    string_configs = {s: 'X' for s in OPEN_STRINGS}
+    string_configs[string_lo] = '|'
+    string_configs[string_hi] = '|'
+    pattern = {s: () for s in OPEN_STRINGS}
+    pattern[string_lo] = in_scale_frets(string_lo)
+    pattern[string_hi] = in_scale_frets(string_hi)
+    scale_label = scale_name.replace('_', ' ').title()
+    label = f'{root_name} {scale_label} — {string_lo}+{string_hi} strings'
+    diagram = render(pattern, label, string_configs=string_configs)
+    return decorate(diagram, root_name, scale_name, string_configs)
 
 
 def side_by_side(left: str, left_label: str,
