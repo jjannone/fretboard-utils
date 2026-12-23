@@ -656,7 +656,7 @@ def decorate(diagram: str, root_name: str, scale_name: str,
                 chars = list(rest)
                 for col in string_root_cols[s]:
                     if col < len(chars) and chars[col] not in ('-', '|'):
-                        chars[col] = 'R'
+                        chars[col] = chars[col] + '\u0332'
                 rest = ''.join(chars)
             new_line = f"{drone_labels[s]:<{label_width}}{config}{rest}"
             if with_chords:
@@ -1248,7 +1248,7 @@ def generate_and_render(root_name: str, scale_name: str,
     diagram = render(pattern, label, width=width, string_configs=string_configs)
     if not verify(diagram, root_name, scale_name, label):
         raise RuntimeError(f"Generated diagram failed verification: {label}")
-    return diagram
+    return decorate(diagram, root_name, scale_name, string_configs)
 
 
 def generate_3nps_and_render(root_name: str, scale_name: str,
@@ -1272,7 +1272,7 @@ def generate_3nps_and_render(root_name: str, scale_name: str,
     diagram = render(pattern, label, width=width, string_configs=string_configs)
     if not verify(diagram, root_name, scale_name, label):
         raise RuntimeError(f"3NPS diagram failed verification: {label}")
-    return diagram
+    return decorate(diagram, root_name, scale_name, string_configs)
 
 
 def generate_arpeggio_and_render(root_name: str, scale_name: str,
@@ -1296,7 +1296,7 @@ def generate_arpeggio_and_render(root_name: str, scale_name: str,
     diagram = render(pattern, label, width=width, string_configs=string_configs)
     if not verify(diagram, root_name, scale_name, label):
         raise RuntimeError(f"Arpeggio diagram failed verification: {label}")
-    return diagram
+    return decorate(diagram, root_name, scale_name, string_configs, with_chords=True)
 
 
 class _FullSetResult(dict):
