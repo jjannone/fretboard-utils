@@ -1263,6 +1263,106 @@ def all_diagram_frets_in_range(diagram: str, string_configs: dict = None) -> boo
     return True
 
 
+def generate_box(root_name: str, scale_name: str,
+                 start_fret: int = 5, window: int = 4,
+                 drift: float = 0,
+                 string_configs: dict = None,
+                 require_root_on_low_e: bool = True) -> dict:
+    """Variable-density box pattern: all in-scale frets in a per-string window.
+
+    For each string the window is [center, center + window] where
+    center = start_fret + string_index * drift (0 = strict vertical box).
+    Density falls out naturally from the scale: a 5-note scale typically
+    yields 1-2 notes per string; a 7-note scale yields 2-3.
+
+    If a string's window contains no in-scale frets, the nearest one outside
+    the window is included so no string is left empty (unless muted/X).
+    """
+    pitches = scale_pitches(root_name, scale_name)
+    root_pc = NOTE_NAMES.index(root_name)
+
+    def _capo(s):
+        """Return capo fret (int) for string s, or None if muted/excluded."""
+        if not string_configs or s not in string_configs:
+            return None
+        val = string_configs[s]
+        if val is None or val == 'X' or val == '|':
+            return None  # caller decides
+        return int(val)  # 0 = open, N = capo at fret N
+
+    # Global body floor = highest capo fret across all strings.
+    global_shift = 0
+    if string_configs:
+        for val in string_configs.values():
+            if val is not None and val not in ('X', '|'):
+                global_shift = max(global_shift, int(val))
+
+    # Snap start_fret to the nearest root on the lowest active string.
+    if require_root_on_low_e:
+        low_s = STRING_ORDER_LOW_TO_HIGH[0]
+        low_cfg = string_configs.get(low_s) if string_configs else None
+        if low_cfg not in (None, 'X', '|'):
+            floor = global_shift + 1
+            best = None
+            for f in range(floor, floor + 24):
+                if pitch_at(low_s, f) % 12 == root_pc:
+                    if best is None or abs(f - start_fret) < abs(best - start_fret):
+                        best = f
+                    if f >= start_fret:
+                        break
+            if best is not None:
+                start_fret = best
+
+    pattern = {}
+    for idx, s in enumerate(STRING_ORDER_LOW_TO_HIGH):
+        raw_cfg = string_configs.get(s) if string_configs else None
+        if raw_cfg in (None,):
+            capo_fret = None
+        elif raw_cfg in ('X', '|'):
+            pattern[s] = ()
+            continue
+        else:
+            capo_fret = int(raw_cfg)
+
+        center = int(start_fret + idx * drift)
+        fret_min = max(global_shift + 1, center)
+        fret_max = center + window
+
+        frets = frets_in_scale(s, pitches, fret_min, fret_max, capo_fret)
+        if not frets:
+            # Fall back: nearest in-scale fret to center in a wider band.
+            frets = frets_in_scale(s, pitches,
+                                   max(global_shift + 1, center - 3),
+                                   center + window + 3, capo_fret)
+            if frets:
+                nearest = min(frets, key=lambda f: abs(f - (center + window // 2)))
+                frets = [nearest]
+        pattern[s] = tuple(sorted(frets))
+
+    return pattern
+
+
+def generate_box_and_render(root_name: str, scale_name: str,
+                             label: str = None,
+                             start_fret: int = 5, window: int = 4,
+                             drift: float = 0,
+                             string_configs: dict = None,
+                             require_root_on_low_e: bool = True,
+                             width: int = 20) -> str:
+    """One-shot: generate a variable-density box diagram or raise on failure."""
+    _validate_capo_count(string_configs)
+    pattern = generate_box(root_name, scale_name,
+                           start_fret=start_fret, window=window, drift=drift,
+                           string_configs=string_configs,
+                           require_root_on_low_e=require_root_on_low_e)
+    if label is None:
+        label = f"{root_name} {scale_name.replace('_', ' ').title()} box"
+    diagram = render(pattern, label, width=width, string_configs=string_configs)
+    if not verify(diagram, root_name, scale_name, label):
+        raise RuntimeError(f"Box diagram failed verification: {label}")
+    return decorate(diagram, root_name, scale_name, string_configs)
+
+
 def generate_and_render(root_name: str, scale_name: str,
                         label: str = None, start_fret: int = 3,
                         min_stretch: int = 0, max_stretch: int = 5,
