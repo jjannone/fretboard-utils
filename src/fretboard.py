@@ -609,7 +609,7 @@ def per_string_chord(string_name: str, body_frets: list,
 
 def decorate(diagram: str, root_name: str, scale_name: str,
              string_configs: dict = None, with_chords: bool = False,
-             mark_roots: bool = True) -> str:
+             mark_roots: bool = True, ghost_notes: bool = True) -> str:
     """Add per-line drone labels and (optionally) chord labels to a rendered diagram.
 
     Layout:
@@ -617,7 +617,9 @@ def decorate(diagram: str, root_name: str, scale_name: str,
     The left column is the drone note + scale-degree role. With with_chords=True
     the right column shows the chord formed by drone + body notes on each string.
     With mark_roots=True (default), root-note fret digits in the body are
-    replaced with 'R' so the tonic is visually distinct.
+    underlined (U+0332) so the tonic is visually distinct.
+    With ghost_notes=True (default), in-scale frets that were NOT picked show
+    as '•' instead of '-', so omitted degrees are visible.
 
     The returned string is for display only — it no longer parses with
     `parse_diagram` because the leading string letter is replaced. Always run
@@ -627,14 +629,33 @@ def decorate(diagram: str, root_name: str, scale_name: str,
                     for s in STRING_ORDER_DISPLAY}
     label_width = max(len(lbl) for lbl in drone_labels.values()) + 2
 
-    # Build per-string sets of body-column indices that land on the root pitch.
+    # Determine body shift (highest capo fret) so we can map col → actual fret.
+    shift = 0
+    for line in diagram.split('\n'):
+        if line and line[0] in OPEN_STRINGS:
+            cfg = line[1]
+            if cfg.isdigit() and cfg != '0':
+                shift = max(shift, int(cfg))
+
+    scale_pcs = scale_pitches(root_name, scale_name) if ghost_notes else set()
     root_pc = NOTE_NAMES.index(root_name)
+
+    # Build per-string sets of body-column indices that land on the root pitch,
+    # and track which strings actually have pattern notes (for ghost filtering).
     string_root_cols: dict = {}
+    strings_with_notes: set = set()
     notes_by_string: dict = {}
+    all_note_cols: list = []
     for s, fret, col in parse_diagram(diagram):
         notes_by_string.setdefault(s, []).append(fret)
+        strings_with_notes.add(s)
+        all_note_cols.append(col)
         if pitch_at(s, fret) % 12 == root_pc:
             string_root_cols.setdefault(s, set()).add(col)
+
+    # Ghost notes are only shown within the box region: min..max pattern column.
+    ghost_col_lo = min(all_note_cols) if all_note_cols else 0
+    ghost_col_hi = max(all_note_cols) if all_note_cols else 0
 
     chord_labels = {}
     chord_width = 0
@@ -652,12 +673,26 @@ def decorate(diagram: str, root_name: str, scale_name: str,
             s = line[0]
             config = line[1]
             rest = line[2:]  # body + closing | (and any embedded label)
+            chars = list(rest)
+
+            # Ghost notes: mark in-scale frets not in the pattern,
+            # but only within the box region (min..max pattern column).
+            if ghost_notes and s in strings_with_notes:
+                for col, ch in enumerate(chars):
+                    if ch == '|':
+                        break
+                    if ch == '-' and ghost_col_lo <= col <= ghost_col_hi:
+                        fret = col + shift
+                        if fret > 0 and pitch_at(s, fret) % 12 in scale_pcs:
+                            chars[col] = '•'
+
+            # Root underline: applied after ghosts so it always wins.
             if mark_roots and s in string_root_cols:
-                chars = list(rest)
                 for col in string_root_cols[s]:
-                    if col < len(chars) and chars[col] not in ('-', '|'):
+                    if col < len(chars) and chars[col] not in ('-', '|', '•'):
                         chars[col] = chars[col] + '\u0332'
-                rest = ''.join(chars)
+
+            rest = ''.join(chars)
             new_line = f"{drone_labels[s]:<{label_width}}{config}{rest}"
             if with_chords:
                 new_line += f"  {chord_labels[s]:<{chord_width}}"
