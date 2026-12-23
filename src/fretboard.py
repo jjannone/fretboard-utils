@@ -653,12 +653,16 @@ def decorate(diagram: str, root_name: str, scale_name: str,
         if pitch_at(s, fret) % 12 == root_pc:
             string_root_cols.setdefault(s, set()).add(col)
 
-    # Ghost cols per string: ±1 fret of each pattern note on that string.
-    string_ghost_cols: dict = {}
+    # Ghost col range per string: [min_note_col-1 .. max_note_col+1].
+    # All in-scale frets between the fingered notes, plus one outside each end.
+    string_note_range: dict = {}
     for s, fret, col in parse_diagram(diagram):
-        neighbours = string_ghost_cols.setdefault(s, set())
-        neighbours.add(col - 1)
-        neighbours.add(col + 1)
+        lo, hi = string_note_range.get(s, (col, col))
+        string_note_range[s] = (min(lo, col), max(hi, col))
+    string_ghost_cols: dict = {
+        s: set(range(lo - 1, hi + 2))
+        for s, (lo, hi) in string_note_range.items()
+    }
 
     chord_labels = {}
     chord_width = 0
