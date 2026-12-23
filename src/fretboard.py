@@ -608,13 +608,16 @@ def per_string_chord(string_name: str, body_frets: list,
 
 
 def decorate(diagram: str, root_name: str, scale_name: str,
-             string_configs: dict = None, with_chords: bool = False) -> str:
+             string_configs: dict = None, with_chords: bool = False,
+             mark_roots: bool = True) -> str:
     """Add per-line drone labels and (optionally) chord labels to a rendered diagram.
 
     Layout:
       `<DRONE(degree)_padded> <config> <body>|  <chord_label>`
     The left column is the drone note + scale-degree role. With with_chords=True
     the right column shows the chord formed by drone + body notes on each string.
+    With mark_roots=True (default), root-note fret digits in the body are
+    replaced with 'R' so the tonic is visually distinct.
 
     The returned string is for display only — it no longer parses with
     `parse_diagram` because the leading string letter is replaced. Always run
@@ -624,10 +627,18 @@ def decorate(diagram: str, root_name: str, scale_name: str,
                     for s in STRING_ORDER_DISPLAY}
     label_width = max(len(lbl) for lbl in drone_labels.values()) + 2
 
-    notes_by_string = {}
+    # Build per-string sets of body-column indices that land on the root pitch.
+    root_pc = NOTE_NAMES.index(root_name)
+    string_root_cols: dict = {}
+    notes_by_string: dict = {}
+    for s, fret, col in parse_diagram(diagram):
+        notes_by_string.setdefault(s, []).append(fret)
+        if pitch_at(s, fret) % 12 == root_pc:
+            string_root_cols.setdefault(s, set()).add(col)
+
+    chord_labels = {}
+    chord_width = 0
     if with_chords:
-        for s, fret, _col in parse_diagram(diagram):
-            notes_by_string.setdefault(s, []).append(fret)
         chord_labels = {s: per_string_chord(s, notes_by_string.get(s, []),
                                              string_configs)
                         for s in STRING_ORDER_DISPLAY}
@@ -641,6 +652,12 @@ def decorate(diagram: str, root_name: str, scale_name: str,
             s = line[0]
             config = line[1]
             rest = line[2:]  # body + closing | (and any embedded label)
+            if mark_roots and s in string_root_cols:
+                chars = list(rest)
+                for col in string_root_cols[s]:
+                    if col < len(chars) and chars[col] not in ('-', '|'):
+                        chars[col] = 'R'
+                rest = ''.join(chars)
             new_line = f"{drone_labels[s]:<{label_width}}{config}{rest}"
             if with_chords:
                 new_line += f"  {chord_labels[s]:<{chord_width}}"
