@@ -653,9 +653,12 @@ def decorate(diagram: str, root_name: str, scale_name: str,
         if pitch_at(s, fret) % 12 == root_pc:
             string_root_cols.setdefault(s, set()).add(col)
 
-    # Ghost notes are only shown within the box region: min..max pattern column.
-    ghost_col_lo = min(all_note_cols) if all_note_cols else 0
-    ghost_col_hi = max(all_note_cols) if all_note_cols else 0
+    # Ghost cols per string: ±1 fret of each pattern note on that string.
+    string_ghost_cols: dict = {}
+    for s, fret, col in parse_diagram(diagram):
+        neighbours = string_ghost_cols.setdefault(s, set())
+        neighbours.add(col - 1)
+        neighbours.add(col + 1)
 
     chord_labels = {}
     chord_width = 0
@@ -675,13 +678,12 @@ def decorate(diagram: str, root_name: str, scale_name: str,
             rest = line[2:]  # body + closing | (and any embedded label)
             chars = list(rest)
 
-            # Ghost notes: mark in-scale frets not in the pattern,
-            # but only within the box region (min..max pattern column).
-            if ghost_notes and s in strings_with_notes:
+            # Ghost notes: in-scale frets within ±1 semitone of any pattern note.
+            if ghost_notes and s in string_ghost_cols:
                 for col, ch in enumerate(chars):
                     if ch == '|':
                         break
-                    if ch == '-' and ghost_col_lo <= col <= ghost_col_hi:
+                    if ch == '-' and col in string_ghost_cols[s]:
                         fret = col + shift
                         if fret > 0 and pitch_at(s, fret) % 12 in scale_pcs:
                             chars[col] = '•'
